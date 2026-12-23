@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pairwise — CSV join inspector</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f1;color:#123b34;font:15px/1.5 system-ui,sans-serif}main,header{width:min(1100px,92%);margin:auto}header,.line,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{height:82px}strong{font-size:24px;letter-spacing:-1px}small{font:600 12px Consolas,monospace;letter-spacing:1.3px;text-transform:uppercase;color:#437369}button,select,input{font:inherit;border:1px solid #cddad4;background:white;color:inherit;border-radius:9px;padding:9px 14px;cursor:pointer;font-weight:550}button:hover{border-color:#137959}button.active,#download{background:#103b34;color:white}section{padding:24px;background:white;border:1px solid #dce5de;border-radius:19px;margin-bottom:18px;min-width:0}.hero{background:radial-gradient(ellipse at 90% 100%,#196354,transparent 62%),#0c3731;color:#fff;padding:34px 42px;display:flex;justify-content:space-between;align-items:center}.hero small{color:#bafa8f}.hero svg{width:32%;max-height:175px}.hero h1{font-size:clamp(34px,4.5vw,66px);letter-spacing:-.065em;line-height:1.08;margin:12px 0}.hero p{color:#c4ddd5;margin:15px 0 0;max-width:500px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}h2{font-size:22px;letter-spacing:-.8px;margin:0}h3{margin:6px 0 14px;font-size:20px;overflow-wrap:anywhere}.grid select{width:100%;margin-top:5px;background:#f7faf7}label{font-size:13px;color:#45665f}.metrics{display:grid;grid-template-columns:repeat(4,1fr);margin:21px 0;gap:10px}.metrics div{border-left:2px solid #b6e4d4;padding-left:16px}.metrics b{display:block;font-size:33px;letter-spacing:-1.5px}#meter{display:flex;height:10px;border-radius:7px;overflow:hidden}#meter i{background:#1a987d}#meter i+i{background:#ffc664}#meter i+i+i{background:#fd826a}#summary{margin:14px 0 0;color:#45665f}nav{justify-content:start;margin:20px 0}nav button{font-size:13px}input[type=search]{max-width:100%;margin-left:auto;cursor:text}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:11px;border-bottom:1px solid #e1ebe7;overflow-wrap:anywhere;max-width:320px}th{background:#f0f6f3;font-size:13px}td:first-child{font-family:monospace}#error{color:#a32624;font-weight:bold}footer{padding-bottom:32px;color:#45665f}.logo{display:inline-flex;align-items:center;gap:12px}.logo:before{content:'';width:24px;height:24px;border-radius:50%;background:#169275;box-shadow:11px 0 #a5dd68;margin-right:10px}
+@media(max-width:680px){small{font-size:10px}.grid{display:block}.hero svg{display:none}.hero,section{padding:17px}.metrics{grid-template-columns:1fr 1fr}nav{gap:6px}input[type=search]{width:100%}button{font-size:13px}.metrics b{font-size:28px}td,th{padding:9px;font-size:13px}}
+</style>
+<header><strong class="logo">Pairwise</strong><small>● Local processing</small></header>
+<main><section class="hero"><div><small>01 / CSV join inspector</small><h1>Before you merge.</h1><p>Check key coverage, find duplicates and see how many rows a left join will produce. Your files stay in this tab.</p></div>
+<svg viewBox="0 0 345 190" aria-label="Distinct keys in the left file only, both files, and right file only" role="img">
+<circle cx="111" cy="95" r="91" fill="#5dffcc" fill-opacity=".15" stroke="#77d9bc"/><circle cx="233" cy="95" r="91" fill="#c0ff78" fill-opacity=".14" stroke="#c4fc90"/>
+<g fill="white" text-anchor="middle" font-size="26" font-weight="600"><text id="onlyA" x="84" y="100"/><text id="both" x="172" y="100"/><text id="onlyB" x="260" y="100"/></g>
+<g fill="#cef4db" text-anchor="middle" font-size="11"><text x="84" y="120">LEFT</text><text x="172" y="120">BOTH</text><text x="260" y="120">RIGHT</text></g></svg></section>
+<div class="grid" id="sources"></div>
+<div class="line"><label><input type="checkbox" id="fold"> Ignore case and trim spaces</label><button id="sample">↻ Load example</button></div>
+<p role="alert" id="error"></p>
+<section><div class="line"><h2>Join forecast</h2><button id="download">↓ Export audit CSV</button></div><div id="metrics" class="metrics"></div><div id="meter"></div><p id="summary" aria-live="polite"></p></section>
+<section><div class="line"><h2>Key explorer</h2><small id="count"></small></div><nav id="filters"><input type="search" id="search" aria-label="Search keys" placeholder="Search keys"></nav>
+<div style="overflow:auto"><table><thead><tr><th>Key</th><th>Left rows</th><th>Right rows</th><th>Left join</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table></div><div class="line" style="margin-top:15px"><button id="prev">← Previous</button><span id="page"></span><button id="next">Next →</button></div></section>
+<footer>UTF-8 · Comma-separated · 5 MB per file · Blank keys never match. The diagram counts distinct nonblank keys.</footer></main>
+<script id="core">
+function parseCSV(text){
+ const records=[];let row=[],value='',quoted=false,closed=false;
+ text=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
+ for(let i=0;i<=text.length;i++){
+  const c=text[i]??'\n';
+  if(quoted){
+   if(c==='"'){if(text[i+1]==='"'){value+='"';i++}else{quoted=false;closed=true}}
+   else value+=c;
+  }else if(c===','||c==='\n'){
+   if(c===','||row.length||value||closed)row.push(value);
+   if(row.length>1000)throw Error('Limit of 1,000 columns exceeded.');
+   if(c==='\n'&&row.length){records.push(row);row=[]}
+   if(records.length>100001)throw Error('Limit of 100,000 data rows exceeded.');
+   value='';closed=false;
+  }else if(c==='"'&&!value&&!closed)quoted=true;
+  else if(c==='"'||closed)throw Error('Unexpected quote or trailing text.');
+  else value+=c;
+ }
+ if(quoted)throw Error('Unclosed quotation mark.');
+ const headers=records.shift()?.map(x=>x.trim());
+ if(!headers||headers.includes('')||new Set(headers).size!==headers.length)throw Error('Provide unique, nonempty column names.');
+ const bad=records.findIndex(r=>r.length!==headers.length);
+ if(bad>=0)throw Error('Wrong column count in data record '+(bad+1)+'.');
+ return {headers,records};
+}
+function forecast(a,b){
+ const keys=new Map();
+ for(const [i,arr] of [a,b].entries())for(const key of arr){
+  if(!keys.has(key))keys.set(key,[0,0]);
+  keys.get(key)[i]++;
+ }
+ return Array.from(keys,([key,[l,r]])=>[key,l,r,key?l*Math.max(1,r):l,!key?'Blank':!l?'Right only':!r?'Left only':'Matched']);
+}
+function csvCell(v){
+ let text=String(v);
+ if(/^\s*[=+@-]|^[\t\r\n]/.test(text))text="'"+text;
+ return '"'+text.replaceAll('"','""')+'"';
+}
+</script>
+<script>
+const $=id=>document.getElementById(id),data=[],options=['All','Left only','Right only','Duplicates','Blank'];
+let audit=[],filter='All',page=0;
+function load(i,name,text){
+ const parsed=parseCSV(text);
+ data[i]=parsed;
+ $('name'+i).textContent=name+' · '+parsed.records.length.toLocaleString()+' rows';
+ $('key'+i).replaceChildren(...parsed.headers.map((h,n)=>new Option(h,n)));
+ $('error').textContent='';
+}
+for(let i=0;i<2;i++){
+ const box=document.createElement('section');
+ box.innerHTML='<div class="line"><small>'+(i?'B / Right table':'A / Left table')+'</small><button>Choose CSV</button></div><input type="file" accept=".csv,text/csv" hidden><h3 id="name'+i+'"></h3><label>Join column<select id="key'+i+'"></select></label>';
+ $('sources').append(box);
+ const input=box.querySelector('input');
+ box.querySelector('button').onclick=()=>input.click();
+ box.querySelector('select').onchange=update;
+ input.onchange=async()=>{
+  const f=input.files[0];if(!f)return;
+  try{
+   if(f.size>5000000)throw Error('File exceeds 5 MB.');
+   load(i,f.name,new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer()));update();
+  }catch(e){$('error').textContent=f.name+' — '+e.message+' Previous data retained.'}
+  input.value='';
+ };
+}
+function update(){
+ const cols=data.map((d,i)=>d.records.map(r=>{
+  const v=r[$('key'+i).value];return $('fold').checked?v.trim().toLowerCase():v;
+ }));
+ audit=forecast(...cols);
+ const n=cols[0].length,total=audit.reduce((s,r)=>s+r[3],0);
+ const hits=audit.filter(r=>r[4]==='Matched'),matched=hits.reduce((s,r)=>s+r[1],0),blank=audit.find(r=>!r[0])?.[1]||0;
+ $('both').textContent=hits.length;
+ for(const [id,status] of [['onlyA','Left only'],['onlyB','Right only']])$(id).textContent=audit.filter(r=>r[4]===status).length;
+ $('metrics').innerHTML=[[n,'Left rows'],[n?(matched*100/n).toFixed(1)+'%':'—','Match rate'],[total,'Output rows'],[total-n,'Extra rows']].map(([v,k])=>'<div><b>'+v.toLocaleString()+'</b>'+k+'</div>').join('');
+ $('meter').innerHTML=[matched,n-matched-blank,blank].map(v=>'<i style="flex:'+v+'"></i>').join('');
+ $('summary').textContent=matched+' matched · '+(n-matched-blank)+' unmatched · '+blank+' blank on the left. '+(total>n?'Repeated right keys will add rows.':'The left row count stays the same.');
+ page=0;filter='All';$('search').value='';render();
+}
+function render(){
+ const visible=audit.filter(r=>(filter==='All'||filter===r[4]||(filter==='Duplicates'&&r[0]&&(r[1]>1||r[2]>1)))&&r[0].toLowerCase().includes($('search').value.toLowerCase()));
+ const max=Math.max(1,Math.ceil(visible.length/25));page=Math.max(0,Math.min(page,max-1));
+ $('rows').replaceChildren();
+ for(const r of visible.slice(page*25,page*25+25)){
+  const tr=$('rows').insertRow();for(const x of r)tr.insertCell().textContent=x===''?'(blank)':x;
+ }
+ $('count').textContent=visible.length+' groups';$('page').textContent=(page+1)+' / '+max;
+ $('prev').disabled=page===0;$('next').disabled=page===max-1;
+ for(const b of document.querySelectorAll('nav button')){b.classList.toggle('active',b.textContent===filter);b.setAttribute('aria-pressed',b.textContent===filter)}
+}
+for(const name of options){
+ const b=document.createElement('button');b.textContent=name;b.onclick=()=>{filter=name;page=0;render()};$('filters').insertBefore(b,$('search'));
+}
+$('search').oninput=()=>{page=0;render()};
+$('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};
+$('fold').onchange=update;
+$('download').onclick=()=>{
+ const text=[['key','left_rows','right_rows','output_rows','status'],...audit].map(r=>r.map(csvCell).join(',')).join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF',text],{type:'text/csv;charset=utf-8'}));a.download='pairwise-audit.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$('sample').onclick=()=>{
+ $('fold').checked=false;
+ load(0,'orders.csv','customer_id,order\nC-01,101\nC-01,102\nC-02,103\nC-03,104\nC-04,105\nC-05,106\n,107\nc-06,108');
+ load(1,'customers.csv','id,city\nC-01,Cairo\nC-02,Alexandria\nC-02,Giza\nC-03,Aswan\nC-04,Tanta\nC-06,Dubai\nC-07,Amman');
+ update();
+};
+$('sample').click();
+</script></html>

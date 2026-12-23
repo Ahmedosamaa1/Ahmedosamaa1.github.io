@@ -53,7 +53,7 @@ function changeSlide(n,play=false){
  const [path,en,arabic]=list[slide],isVideo=path.endsWith('.mp4'),el=document.createElement(isVideo?'video':'img');
  if(isVideo){el.controls=true;el.playsInline=true;el.preload='metadata';el.poster=img('workspace.jpg');el.src='demo/tour.mp4';el.setAttribute('aria-label',t(en,arabic))}
  else{el.alt=project.title+' — '+t(en,arabic);el.src=img(path)}
- $('view').replaceChildren(el);$('caption').textContent=t(en,arabic)+'   ·   '+(slide+1)+' / '+list.length;
+ $('view').replaceChildren(el);$('caption').textContent=t(en,arabic)+'   ·   '+(slide+1)+t(' / ',' من ')+list.length;
  if(isVideo&&play)el.play().catch(()=>{});
 }
 function openProject(i,n=0){
@@ -93,3 +93,13 @@ for(let i=0;i<36;i++){
 
 
 
+let touch;
+$('detail').addEventListener('touchstart',event=>{
+ touch=event.target.tagName==='IMG'&&event.touches.length===1?event.touches[0]:null;
+},{passive:true});
+$('detail').addEventListener('touchend',event=>{
+ if(!touch)return;
+ const dx=event.changedTouches[0].clientX-touch.clientX,dy=event.changedTouches[0].clientY-touch.clientY;
+ if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5)changeSlide(slide+(dx<0?1:-1));
+ touch=null;
+},{passive:true});
